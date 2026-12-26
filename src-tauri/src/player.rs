@@ -185,8 +185,26 @@ impl PlayerController {
         api.set_option_string(ctx, "keep-open", "no")?;
         api.set_option_string(ctx, "idle", "yes")?;
         api.set_option_string(ctx, "force-window", "no")?;
+        let initial_volume = db
+            .get_setting("volume")
+            .ok()
+            .flatten()
+            .and_then(|v| v.parse::<f64>().ok())
+            .filter(|v| v.is_finite())
+            .map(|v| v.clamp(0.0, 130.0))
+            .unwrap_or(85.0);
+        let initial_muted = db
+            .get_setting("muted")
+            .ok()
+            .flatten()
+            .map(|v| v == "1" || v == "true")
+            .unwrap_or(false);
+
         api.set_option_string(ctx, "volume-max", "130")?;
-        api.set_option_string(ctx, "volume", "85")?;
+        api.set_option_string(ctx, "volume", &format!("{:.1}", initial_volume))?;
+        if initial_muted {
+            api.set_option_string(ctx, "mute", "yes")?;
+        }
 
         api.initialize(ctx)?;
 
@@ -220,8 +238,8 @@ impl PlayerController {
                 scrobbled_current: false,
                 position: 0.0,
                 duration: 0.0,
-                volume: 85.0,
-                muted: false,
+                volume: initial_volume,
+                muted: initial_muted,
                 loop_mode: LoopMode::Off,
                 shuffle: false,
                 has_video: false,
@@ -442,13 +460,20 @@ impl PlayerController {
     pub fn set_volume(&self, volume: f64) -> Result<(), String> {
         let v = volume.clamp(0.0, 130.0);
         self.api.set_property_f64(self.ctx.0, "volume", v)?;
-        {
+        let unmuted = {
             let mut s = self.state.lock().unwrap();
             s.volume = v;
             if v > 0.0 && s.muted {
                 let _ = self.api.set_property_flag(self.ctx.0, "mute", false);
                 s.muted = false;
+                true
+            } else {
+                false
             }
+        };
+        let _ = self.db.set_setting("volume", &format!("{:.1}", v));
+        if unmuted {
+            let _ = self.db.set_setting("muted", "0");
         }
         self.emit_state();
         Ok(())
@@ -462,6 +487,7 @@ impl PlayerController {
             let mut s = self.state.lock().unwrap();
             s.muted = next;
         }
+        let _ = self.db.set_setting("muted", if next { "1" } else { "0" });
         self.emit_state();
         Ok(())
     }

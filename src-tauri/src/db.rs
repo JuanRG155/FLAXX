@@ -128,6 +128,11 @@ impl Database {
                 PRIMARY KEY (playlist_id, track_id)
             );
 
+            CREATE TABLE IF NOT EXISTS settings (
+                key TEXT PRIMARY KEY,
+                value TEXT NOT NULL
+            );
+
             CREATE INDEX IF NOT EXISTS idx_tracks_title ON tracks(title COLLATE NOCASE);
             CREATE INDEX IF NOT EXISTS idx_tracks_artist ON tracks(artist COLLATE NOCASE);
             CREATE INDEX IF NOT EXISTS idx_tracks_album ON tracks(album COLLATE NOCASE);
@@ -582,11 +587,54 @@ impl Database {
         }
         tx.commit().map_err(|e| e.to_string())
     }
+
+    pub fn get_setting(&self, key: &str) -> Result<Option<String>, String> {
+        let conn = self.conn.lock().unwrap();
+        conn.query_row(
+            "SELECT value FROM settings WHERE key = ?1",
+            params![key],
+            |r| r.get(0),
+        )
+        .optional()
+        .map_err(|e| e.to_string())
+    }
+
+    pub fn set_setting(&self, key: &str, value: &str) -> Result<(), String> {
+        let conn = self.conn.lock().unwrap();
+        conn.execute(
+            "INSERT INTO settings (key, value) VALUES (?1, ?2)
+             ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+            params![key, value],
+        )
+        .map_err(|e| e.to_string())?;
+        Ok(())
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn test_settings_volume_persists_across_reopen() {
+        let tmp = std::env::temp_dir().join(format!("flaxx_settings_{}.db", now_ts()));
+        let _ = std::fs::remove_file(&tmp);
+
+        {
+            let db = Database::open(&tmp).unwrap();
+            assert_eq!(db.get_setting("volume").unwrap(), None);
+            db.set_setting("volume", "10.0").unwrap();
+            assert_eq!(db.get_setting("volume").unwrap().as_deref(), Some("10.0"));
+            db.set_setting("volume", "67.0").unwrap();
+        }
+
+        {
+            let db2 = Database::open(&tmp).unwrap();
+            assert_eq!(db2.get_setting("volume").unwrap().as_deref(), Some("67.0"));
+        }
+
+        let _ = std::fs::remove_file(&tmp);
+    }
 
     #[test]
     fn test_db_folders_tracks_search_favorites_playlists() {
