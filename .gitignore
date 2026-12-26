@@ -1,0 +1,26 @@
+# Dependencies & build outputs
+node_modules/
+dist/
+.vite/
+
+# Tauri & Rust build artifacts
+src-tauri/target/
+src-tauri/gen/
+
+# Large native binaries / SDK libraries (download mpv-dev-x86_64 into deps/libmpv)
+deps/**/*.dll
+deps/**/*.dll.a
+deps/**/*.lib
+deps/**/*.exe
+*.7z
+
+# Local SQLite databases & logs
+*.db
+*.db-wal
+*.db-shm
+*.log
+
+# OS / Editor
+.DS_Store
+Thumbs.db
+*.swp
