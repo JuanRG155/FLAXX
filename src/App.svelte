@@ -267,7 +267,10 @@
     const selected = await open({
       multiple: true,
       title: 'Abrir archivos multimedia',
-      filters: [{ name: 'Audio y Video', extensions: MEDIA_EXTENSIONS }],
+      filters: [
+        { name: 'Audio y Video', extensions: MEDIA_EXTENSIONS },
+        { name: 'Todos los archivos', extensions: ['*'] },
+      ],
     });
     if (!selected) return;
     const paths = Array.isArray(selected) ? selected : [selected];
@@ -285,6 +288,40 @@
   }
 
   function handleKeydown(e: KeyboardEvent) {
+    if (e.key === 'MediaPlayPause') {
+      e.preventDefault();
+      playerApi.mediaKey('play_pause');
+      return;
+    } else if (e.key === 'MediaPlay') {
+      e.preventDefault();
+      playerApi.mediaKey('play');
+      return;
+    } else if (e.key === 'MediaPause') {
+      e.preventDefault();
+      playerApi.mediaKey('pause');
+      return;
+    } else if (e.key === 'MediaStop') {
+      e.preventDefault();
+      playerApi.mediaKey('stop');
+      return;
+    } else if (e.key === 'MediaTrackNext') {
+      e.preventDefault();
+      playerApi.mediaKey('next');
+      return;
+    } else if (e.key === 'MediaTrackPrevious') {
+      e.preventDefault();
+      playerApi.mediaKey('prev');
+      return;
+    } else if (e.key === 'MediaFastForward') {
+      e.preventDefault();
+      playerApi.mediaKey('ff');
+      return;
+    } else if (e.key === 'MediaRewind') {
+      e.preventDefault();
+      playerApi.mediaKey('rw');
+      return;
+    }
+
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'f') {
       e.preventDefault();
       if (section === 'queue' || section === 'video_stage') {
@@ -333,7 +370,11 @@
   onMount(() => {
     let mounted = true;
     playerApi.getState().then((s) => {
-      if (mounted) ps = s;
+      if (!mounted) return;
+      ps = s;
+      if (s.hasVideo || s.current?.isVideo) {
+        section = 'video_stage';
+      }
     });
     refreshFolders();
     refreshPlaylists();

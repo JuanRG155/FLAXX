@@ -54,6 +54,8 @@ pub struct ScannedTrack {
     pub mtime: i64,
 }
 
+pub type ExistingFilesMap = HashMap<String, (i64, i64, Option<String>)>;
+
 pub struct Database {
     conn: Mutex<Connection>,
 }
@@ -211,7 +213,7 @@ impl Database {
         Ok(())
     }
 
-    pub fn existing_folder_files(&self, folder_id: i64) -> Result<HashMap<String, (i64, i64, Option<String>)>, String> {
+    pub fn existing_folder_files(&self, folder_id: i64) -> Result<ExistingFilesMap, String> {
         let conn = self.conn.lock().unwrap();
         let mut stmt = conn
             .prepare("SELECT path, file_size, mtime, thumb_key FROM tracks WHERE folder_id = ?1")

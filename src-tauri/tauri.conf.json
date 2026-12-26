@@ -31,6 +31,18 @@
   "bundle": {
     "active": true,
     "targets": ["nsis"],
+    "fileAssociations": [
+      {
+        "ext": ["mp3", "flac", "wav", "aac", "ogg", "opus", "m4a", "wma", "alac", "aiff", "ape", "wv", "m4b", "mka"],
+        "name": "FLAXX Audio",
+        "description": "Archivo de audio compatible con FLAXX"
+      },
+      {
+        "ext": ["mp4", "mkv", "avi", "mov", "webm", "wmv", "flv", "m4v", "ts", "mts", "3gp", "ogv", "mpg", "mpeg"],
+        "name": "FLAXX Video",
+        "description": "Archivo de video compatible con FLAXX"
+      }
+    ],
     "resources": {
       "../deps/libmpv/libmpv-2.dll": "libmpv-2.dll"
     },

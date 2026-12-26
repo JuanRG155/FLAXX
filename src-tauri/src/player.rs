@@ -5,6 +5,7 @@ use crate::mpv_sys::{
     MPV_EVENT_PROPERTY_CHANGE, MPV_EVENT_SHUTDOWN, MPV_EVENT_VIDEO_RECONFIG, MPV_FORMAT_DOUBLE,
     MPV_FORMAT_FLAG, MPV_FORMAT_INT64, MPV_FORMAT_STRING,
 };
+use crate::smtc::{SmtcController, SmtcStatus};
 use crate::video_host::VideoHost;
 use serde::{Deserialize, Serialize};
 use std::ffi::CStr;
@@ -163,6 +164,8 @@ pub struct PlayerController {
     video_host: Arc<VideoHost>,
     db: Arc<Database>,
     state: Mutex<MutableState>,
+    smtc: Mutex<Option<Arc<SmtcController>>>,
+    last_media_key: Mutex<Option<(String, Instant)>>,
     shutdown: AtomicBool,
     app: AppHandle,
 }
@@ -247,6 +250,8 @@ impl PlayerController {
                 video_height: 0,
                 error: None,
             }),
+            smtc: Mutex::new(None),
+            last_media_key: Mutex::new(None),
             shutdown: AtomicBool::new(false),
             app,
         });
@@ -282,8 +287,93 @@ impl PlayerController {
         }
     }
 
+    pub fn attach_smtc(&self, smtc: Arc<SmtcController>) {
+        *self.smtc.lock().unwrap() = Some(smtc);
+        self.sync_smtc(&self.snapshot());
+    }
+
+    fn sync_smtc(&self, snap: &PlaybackState) {
+        let has_active = self.state.lock().unwrap().has_active_file;
+        let guard = self.smtc.lock().unwrap();
+        let Some(smtc) = guard.as_ref() else {
+            return;
+        };
+        let status = if !has_active || snap.current.is_none() {
+            SmtcStatus::Stopped
+        } else if snap.playing {
+            SmtcStatus::Playing
+        } else {
+            SmtcStatus::Paused
+        };
+        if let Some(ref cur) = snap.current {
+            smtc.update(
+                status,
+                &cur.title,
+                cur.artist.as_deref().unwrap_or(""),
+                cur.album.as_deref().unwrap_or(""),
+                snap.has_video || cur.is_video,
+            );
+        } else {
+            smtc.update(SmtcStatus::Stopped, "", "", "", false);
+        }
+    }
+
+    pub fn handle_media_key(&self, action: &str, from_smtc: bool) -> Result<(), String> {
+        let norm_group = match action {
+            "play" | "pause" | "play_pause" => "transport_play_pause",
+            other => other,
+        };
+        {
+            let mut last = self.last_media_key.lock().unwrap();
+            let now = Instant::now();
+            if let Some((ref prev_group, prev_time)) = *last {
+                if prev_group == norm_group && now.duration_since(prev_time) < Duration::from_millis(120) {
+                    return Ok(());
+                }
+            }
+            *last = Some((norm_group.to_string(), now));
+        }
+
+        let _ = from_smtc;
+        match action {
+            "play_pause" => self.toggle_pause(),
+            "play" => {
+                let has_file = self.state.lock().unwrap().has_active_file;
+                if has_file {
+                    self.set_pause(false)
+                } else {
+                    self.toggle_pause()
+                }
+            }
+            "pause" => {
+                let has_file = self.state.lock().unwrap().has_active_file;
+                if has_file {
+                    self.set_pause(true)
+                } else {
+                    Ok(())
+                }
+            }
+            "stop" => self.stop(),
+            "next" => self.next(),
+            "prev" => self.prev(),
+            "ff" => self.seek_relative(10.0),
+            "rw" => self.seek_relative(-10.0),
+            "mute" => self.toggle_mute(),
+            "vol_up" => {
+                let v = self.state.lock().unwrap().volume;
+                self.set_volume((v + 5.0).min(100.0))
+            }
+            "vol_down" => {
+                let v = self.state.lock().unwrap().volume;
+                self.set_volume((v - 5.0).max(0.0))
+            }
+            _ => Ok(()),
+        }
+    }
+
     fn emit_state(&self) {
         let snap = self.snapshot();
+        self.sync_smtc(&snap);
         let _ = self.app.emit("player:state", snap);
     }
 
@@ -301,6 +391,15 @@ impl PlayerController {
             s.error = None;
         }
         self.load_internal(&path, true)
+    }
+
+    pub fn open_external_files(&self, items: Vec<QueueItem>) -> Result<(), String> {
+        if items.is_empty() {
+            return Ok(());
+        }
+        let mode = determine_external_loop_mode(items.len());
+        self.set_loop_mode(mode)?;
+        self.set_queue_and_play(items, 0)
     }
 
     pub fn set_queue_and_shuffle(&self, items: Vec<QueueItem>) -> Result<(), String> {
@@ -339,10 +438,12 @@ impl PlayerController {
 
     pub fn load_single(&self, path: &str, auto_play: bool) -> Result<(), String> {
         let item = QueueItem::from_path(path);
+        self.set_loop_mode(LoopMode::One)?;
         {
             let mut s = self.state.lock().unwrap();
             s.queue = vec![item];
             s.current_index = Some(0);
+            s.history.clear();
             s.error = None;
         }
         self.load_internal(path, auto_play)
@@ -883,9 +984,20 @@ impl PlayerController {
 
 impl Drop for PlayerController {
     fn drop(&mut self) {
+        if let Some(smtc) = self.smtc.lock().unwrap().as_ref() {
+            smtc.update(SmtcStatus::Closed, "", "", "", false);
+        }
         self.shutdown.store(true, Ordering::Relaxed);
         self.api.wakeup(self.ctx.0);
         self.api.terminate_destroy(self.ctx.0);
+    }
+}
+
+pub fn determine_external_loop_mode(count: usize) -> LoopMode {
+    if count <= 1 {
+        LoopMode::One
+    } else {
+        LoopMode::All
     }
 }
 
@@ -916,7 +1028,14 @@ pub fn next_random_index(seed: &mut u64, len: usize, current: Option<usize>) -> 
 
 #[cfg(test)]
 mod tests {
-    use super::{next_random_index, should_count_play};
+    use super::{determine_external_loop_mode, next_random_index, should_count_play, LoopMode};
+
+    #[test]
+    fn test_external_open_auto_loop_mode() {
+        assert_eq!(determine_external_loop_mode(1), LoopMode::One);
+        assert_eq!(determine_external_loop_mode(2), LoopMode::All);
+        assert_eq!(determine_external_loop_mode(5), LoopMode::All);
+    }
 
     #[test]
     fn test_fifty_percent_play_threshold() {

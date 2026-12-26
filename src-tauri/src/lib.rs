@@ -2,13 +2,15 @@ mod db;
 mod mpv_sys;
 mod player;
 mod scanner;
+mod smtc;
 mod video_host;
 
 use db::{Database, FolderRow, PlaylistRow, TrackRow};
 use player::{LoopMode, PlaybackState, PlayerController, QueueItem};
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use scanner::Scanner;
-use std::path::PathBuf;
+use std::ffi::OsString;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use tauri::{http::Response, Manager, State};
 use video_host::{apply_windows_square_dark_frame, VideoHost};
@@ -32,7 +34,11 @@ fn player_load_files(
     start_index: Option<usize>,
 ) -> Result<(), String> {
     let items: Vec<QueueItem> = paths.iter().map(|p| QueueItem::from_path(p)).collect();
-    state.player.set_queue_and_play(items, start_index.unwrap_or(0))
+    if start_index.unwrap_or(0) == 0 {
+        state.player.open_external_files(items)
+    } else {
+        state.player.set_queue_and_play(items, start_index.unwrap_or(0))
+    }
 }
 
 #[tauri::command]
@@ -116,6 +122,11 @@ fn player_next(state: State<AppState>) -> Result<(), String> {
 #[tauri::command]
 fn player_prev(state: State<AppState>) -> Result<(), String> {
     state.player.prev()
+}
+
+#[tauri::command]
+fn player_media_key(state: State<AppState>, action: String) -> Result<(), String> {
+    state.player.handle_media_key(&action, false)
 }
 
 #[tauri::command]
@@ -262,9 +273,42 @@ fn is_safe_thumb_key(key: &str) -> bool {
         && key.ends_with(".jpg")
 }
 
+fn collect_cli_media_items<I>(args: I) -> Vec<QueueItem>
+where
+    I: IntoIterator<Item = OsString>,
+{
+    args.into_iter()
+        .filter_map(|os| {
+            let s = os.to_string_lossy().into_owned();
+            if s.starts_with('-') || s.starts_with('/') {
+                return None;
+            }
+            let p = Path::new(&s);
+            if p.is_file() {
+                Some(QueueItem::from_path(&s))
+            } else {
+                None
+            }
+        })
+        .collect()
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
+        .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
+            let os_args: Vec<OsString> = args.into_iter().skip(1).map(OsString::from).collect();
+            let items = collect_cli_media_items(os_args);
+            if !items.is_empty() {
+                if let Some(state) = app.try_state::<AppState>() {
+                    let _ = state.player.open_external_files(items);
+                }
+            }
+            if let Some(win) = app.get_webview_window("main") {
+                let _ = win.unminimize();
+                let _ = win.set_focus();
+            }
+        }))
         .plugin(tauri_plugin_dialog::init())
         .register_uri_scheme_protocol("flaxxthumb", |ctx, req| {
             let thumbs_dir = ctx
@@ -328,6 +372,21 @@ pub fn run() {
             let video_host = Arc::new(VideoHost::new(hwnd, app.handle().clone())?);
             let player = PlayerController::init(app.handle().clone(), video_host, Arc::clone(&db))?;
 
+            let player_for_smtc = Arc::clone(&player);
+            if let Ok(smtc) = smtc::SmtcController::new(
+                hwnd,
+                Arc::new(move |action| {
+                    let _ = player_for_smtc.handle_media_key(action, true);
+                }),
+            ) {
+                player.attach_smtc(Arc::new(smtc));
+            }
+
+            let cli_items = collect_cli_media_items(std::env::args_os().skip(1));
+            if !cli_items.is_empty() {
+                let _ = player.open_external_files(cli_items);
+            }
+
             // Initial non-blocking background scan
             scanner.trigger_scan(
                 Arc::clone(&db),
@@ -361,6 +420,7 @@ pub fn run() {
             player_toggle_shuffle,
             player_next,
             player_prev,
+            player_media_key,
             player_set_video_rect,
             library_list_folders,
             library_add_folder,
@@ -382,4 +442,31 @@ pub fn run() {
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::collect_cli_media_items;
+    use std::ffi::OsString;
+    use std::path::PathBuf;
+
+    #[test]
+    fn test_collect_cli_media_items_filters_flags_and_accepts_real_files() {
+        let scratch = PathBuf::from(
+            "C:/Users/juanr/.gemini/antigravity/brain/20343a71-f1fc-4091-bc57-8c799dad0ad8/scratch",
+        );
+        if !scratch.join("test.mp4").exists() {
+            return;
+        }
+        let args = vec![
+            OsString::from("--some-flag"),
+            OsString::from("/dde"),
+            scratch.join("test.mp4").into_os_string(),
+            OsString::from("C:\\nonexistent_file_12345.mp3"),
+        ];
+        let items = collect_cli_media_items(args);
+        assert_eq!(items.len(), 1);
+        assert!(items[0].is_video);
+        assert_eq!(items[0].title, "test");
+    }
 }

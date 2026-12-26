@@ -24,3 +24,4 @@ deps/**/*.exe
 .DS_Store
 Thumbs.db
 *.swp
+.vscode/
