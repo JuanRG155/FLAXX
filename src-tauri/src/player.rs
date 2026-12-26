@@ -165,6 +165,7 @@ pub struct PlayerController {
     db: Arc<Database>,
     state: Mutex<MutableState>,
     smtc: Mutex<Option<Arc<SmtcController>>>,
+    media_hook_active: Arc<AtomicBool>,
     last_media_key: Mutex<Option<(String, Instant)>>,
     shutdown: AtomicBool,
     app: AppHandle,
@@ -251,6 +252,7 @@ impl PlayerController {
                 error: None,
             }),
             smtc: Mutex::new(None),
+            media_hook_active: Arc::new(AtomicBool::new(false)),
             last_media_key: Mutex::new(None),
             shutdown: AtomicBool::new(false),
             app,
@@ -285,6 +287,10 @@ impl PlayerController {
             video_height: s.video_height,
             error: s.error.clone(),
         }
+    }
+
+    pub fn media_hook_active(&self) -> Arc<AtomicBool> {
+        Arc::clone(&self.media_hook_active)
     }
 
     pub fn attach_smtc(&self, smtc: Arc<SmtcController>) {
@@ -327,7 +333,7 @@ impl PlayerController {
             let mut last = self.last_media_key.lock().unwrap();
             let now = Instant::now();
             if let Some((ref prev_group, prev_time)) = *last {
-                if prev_group == norm_group && now.duration_since(prev_time) < Duration::from_millis(120) {
+                if prev_group == norm_group && now.duration_since(prev_time) < Duration::from_millis(180) {
                     return Ok(());
                 }
             }
@@ -372,6 +378,8 @@ impl PlayerController {
     }
 
     fn emit_state(&self) {
+        let has_active = self.state.lock().unwrap().has_active_file;
+        self.media_hook_active.store(has_active, Ordering::Relaxed);
         let snap = self.snapshot();
         self.sync_smtc(&snap);
         let _ = self.app.emit("player:state", snap);

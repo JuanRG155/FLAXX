@@ -1,4 +1,5 @@
 mod db;
+mod media_keys;
 mod mpv_sys;
 mod player;
 mod scanner;
@@ -6,6 +7,7 @@ mod smtc;
 mod video_host;
 
 use db::{Database, FolderRow, PlaylistRow, TrackRow};
+use media_keys::GlobalMediaKeyHook;
 use player::{LoopMode, PlaybackState, PlayerController, QueueItem};
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use scanner::Scanner;
@@ -20,6 +22,7 @@ struct AppState {
     db: Arc<Database>,
     scanner: Arc<Scanner>,
     thumbs_dir: PathBuf,
+    _media_hook: Option<GlobalMediaKeyHook>,
 }
 
 #[tauri::command]
@@ -382,6 +385,16 @@ pub fn run() {
                 player.attach_smtc(Arc::new(smtc));
             }
 
+            let player_for_hook = Arc::clone(&player);
+            let media_hook = GlobalMediaKeyHook::install(
+                hwnd,
+                player.media_hook_active(),
+                Arc::new(move |action| {
+                    let _ = player_for_hook.handle_media_key(action, false);
+                }),
+            )
+            .ok();
+
             let cli_items = collect_cli_media_items(std::env::args_os().skip(1));
             if !cli_items.is_empty() {
                 let _ = player.open_external_files(cli_items);
@@ -399,6 +412,7 @@ pub fn run() {
                 db,
                 scanner,
                 thumbs_dir,
+                _media_hook: media_hook,
             });
             Ok(())
         })
