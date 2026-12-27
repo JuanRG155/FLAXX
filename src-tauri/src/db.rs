@@ -417,6 +417,32 @@ impl Database {
         tx.commit().map_err(|e| e.to_string())
     }
 
+    /// Devuelve la ruta del archivo y la clave de miniatura de las pistas
+    /// indicadas, para poder eliminar sus archivos reales del disco antes de
+    /// borrar sus registros.
+    pub fn track_file_refs(&self, ids: &[i64]) -> Result<Vec<(String, Option<String>)>, String> {
+        if ids.is_empty() {
+            return Ok(Vec::new());
+        }
+        let conn = self.conn.lock().unwrap();
+        let mut stmt = conn
+            .prepare_cached("SELECT path, thumb_key FROM tracks WHERE id = ?1")
+            .map_err(|e| e.to_string())?;
+        let mut out = Vec::new();
+        for id in ids {
+            let row = stmt
+                .query_row(params![id], |r| {
+                    Ok((r.get::<_, String>(0)?, r.get::<_, Option<String>>(1)?))
+                })
+                .optional()
+                .map_err(|e| e.to_string())?;
+            if let Some(entry) = row {
+                out.push(entry);
+            }
+        }
+        Ok(out)
+    }
+
     /// Elimina uno o varios elementos de la biblioteca. Sus entradas en
     /// playlists se borran también.
     pub fn delete_tracks(&self, ids_to_delete: &[i64]) -> Result<(), String> {

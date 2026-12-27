@@ -3,6 +3,7 @@
   import { getCurrentWindow } from '@tauri-apps/api/window';
   import { open } from '@tauri-apps/plugin-dialog';
   import { onMount } from 'svelte';
+  import ConfirmDeleteModal from './components/ConfirmDeleteModal.svelte';
   import DownloadView from './components/DownloadView.svelte';
   import FolderModal from './components/FolderModal.svelte';
   import PlayerBar from './components/PlayerBar.svelte';
@@ -80,8 +81,8 @@
 
   // Selección múltiple
   let selectedIds = $state<Set<number>>(new Set());
-  let confirmDeleteTrackId = $state<number | null>(null);
-  let confirmBulkDelete = $state(false);
+  // Petición de borrado pendiente de confirmación (individual o masiva).
+  let deleteRequest = $state<{ ids: number[]; label: string } | null>(null);
 
   // Playlist inline creation & renaming
   let creatingPlaylist = $state(false);
@@ -239,36 +240,30 @@
     clearSelection();
   }
 
-  async function bulkDelete() {
+  function bulkDelete() {
     if (selectedIds.size === 0) return;
-    if (!confirmBulkDelete) {
-      confirmBulkDelete = true;
-      setTimeout(() => {
-        confirmBulkDelete = false;
-      }, 2500);
-      return;
-    }
-    confirmBulkDelete = false;
-    const ids = [...selectedIds];
-    const idSet = new Set(ids);
-    await libraryApi.deleteTracks(ids);
-    tracks = tracks.filter((t) => !idSet.has(t.id));
-    clearSelection();
-    refreshPlaylists();
+    const n = selectedIds.size;
+    deleteRequest = {
+      ids: [...selectedIds],
+      label: `${n} elemento${n === 1 ? '' : 's'} seleccionado${n === 1 ? '' : 's'}`,
+    };
   }
 
-  async function deleteTrack(trackId: number, e: Event) {
+  function deleteTrack(trackId: number, e: Event) {
     e.stopPropagation();
-    if (confirmDeleteTrackId !== trackId) {
-      confirmDeleteTrackId = trackId;
-      setTimeout(() => {
-        if (confirmDeleteTrackId === trackId) confirmDeleteTrackId = null;
-      }, 2500);
-      return;
-    }
-    confirmDeleteTrackId = null;
-    await libraryApi.deleteTracks([trackId]);
-    tracks = tracks.filter((t) => t.id !== trackId);
+    const track = tracks.find((t) => t.id === trackId);
+    deleteRequest = { ids: [trackId], label: track ? track.title : 'este elemento' };
+  }
+
+  async function confirmDelete() {
+    const req = deleteRequest;
+    if (!req) return;
+    const bulk = req.ids.length > 1;
+    await libraryApi.deleteTracks(req.ids);
+    const idSet = new Set(req.ids);
+    tracks = tracks.filter((t) => !idSet.has(t.id));
+    if (bulk) clearSelection();
+    deleteRequest = null;
     refreshPlaylists();
   }
 
@@ -1105,10 +1100,10 @@
                   <button class="btn-ghost-sm" onclick={() => bulkSetFavorite(true)}>♥ Favoritos</button>
                   <button class="btn-ghost-sm" onclick={() => bulkSetFavorite(false)}>♡ Quitar fav.</button>
                   <button
-                    class={['btn-ghost-sm', 'danger', confirmBulkDelete && 'danger-confirm']}
+                    class={['btn-ghost-sm', 'danger']}
                     onclick={bulkDelete}
                   >
-                    {confirmBulkDelete ? 'Confirmar eliminación' : 'Eliminar'}
+                    Eliminar
                   </button>
                   <button class="btn-ghost-sm" onclick={clearSelection}>Deseleccionar</button>
                 </div>
@@ -1230,24 +1225,16 @@
                         +
                       </button>
                       <button
-                        class={['row-act-btn', 'danger', confirmDeleteTrackId === track.id && 'danger-confirm']}
-                        title={
-                          confirmDeleteTrackId === track.id
-                            ? 'Clic otra vez para eliminar'
-                            : 'Eliminar de la biblioteca'
-                        }
+                        class={['row-act-btn', 'danger']}
+                        title="Eliminar de la biblioteca y del dispositivo"
                         onclick={(e) => deleteTrack(track.id, e)}
                       >
-                        {#if confirmDeleteTrackId === track.id}
-                          ?
-                        {:else}
-                          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
-                            <polyline points="3 6 5 6 21 6" />
-                            <path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6" />
-                            <path d="M10 11v6M14 11v6" />
-                            <path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2" />
-                          </svg>
-                        {/if}
+                        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+                          <polyline points="3 6 5 6 21 6" />
+                          <path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6" />
+                          <path d="M10 11v6M14 11v6" />
+                          <path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2" />
+                        </svg>
                       </button>
                     {/if}
                   </span>
@@ -1299,6 +1286,20 @@
       onPlaylistsChanged={() => {
         refreshPlaylists();
       }}
+    />
+  {/if}
+
+  {#if deleteRequest}
+    <ConfirmDeleteModal
+      title="Eliminar contenido"
+      message={deleteRequest.ids.length > 1
+        ? `Se eliminarán permanentemente ${deleteRequest.ids.length} elementos y sus archivos del dispositivo.`
+        : `Se eliminará permanentemente "${deleteRequest.label}" y su archivo del dispositivo.`}
+      confirmLabel={deleteRequest.ids.length > 1
+        ? `Eliminar ${deleteRequest.ids.length} elementos`
+        : 'Eliminar'}
+      onConfirm={confirmDelete}
+      onClose={() => (deleteRequest = null)}
     />
   {/if}
 </div>
@@ -1846,12 +1847,6 @@
     color: var(--danger);
   }
 
-  .btn-ghost-sm.danger-confirm {
-    background: var(--danger);
-    color: #fff;
-    border-color: var(--danger);
-  }
-
   .track-row.selected {
     background: var(--accent-dim);
   }
@@ -2029,12 +2024,6 @@
   .row-act-btn.danger:hover {
     color: var(--danger);
     border-color: var(--danger);
-  }
-
-  .row-act-btn.danger-confirm {
-    background: var(--danger);
-    border-color: var(--danger);
-    color: #fff;
   }
 
   .col-fmt,

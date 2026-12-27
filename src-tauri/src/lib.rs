@@ -222,6 +222,19 @@ fn library_set_favorites(
 
 #[tauri::command]
 fn library_delete_tracks(state: State<AppState>, track_ids: Vec<i64>) -> Result<(), String> {
+    // Obtener las rutas reales y las miniaturas antes de borrar los registros,
+    // para eliminar también los archivos del dispositivo.
+    let refs = state.db.track_file_refs(&track_ids)?;
+    for (path, thumb_key) in &refs {
+        // Elimina el archivo multimedia del disco.
+        let _ = std::fs::remove_file(path);
+        // Elimina la miniatura asociada en la caché.
+        if let Some(key) = thumb_key {
+            if !key.is_empty() {
+                let _ = std::fs::remove_file(state.thumbs_dir.join(key));
+            }
+        }
+    }
     state.db.delete_tracks(&track_ids)
 }
 

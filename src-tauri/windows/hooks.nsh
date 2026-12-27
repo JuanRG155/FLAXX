@@ -12,3 +12,18 @@
   !endif
   !define MUI_FINISHPAGE_TEXT "$(MUI_TEXT_FINISH_INFO_TEXT)$\r$\n$\r$\nCode by Adexcool155"
 !macroend
+
+; NSIS_HOOK_POSTUNINSTALL se ejecuta al final de la desinstalacion.
+; Borra todos los datos de usuario para no dejar rastro: base de datos,
+; dependencias descargadas (yt-dlp, ffmpeg, deno), cache de miniaturas, datos
+; de WebView2 y la carpeta alternativa de dependencias. Se omite durante una
+; actualizacion ($UpdateMode = 1) para no borrar la biblioteca ni las
+; dependencias al cambiar de version.
+!macro NSIS_HOOK_POSTUNINSTALL
+  ${If} $UpdateMode <> 1
+    SetShellVarContext current
+    RmDir /r "$APPDATA\${BUNDLEID}"
+    RmDir /r "$LOCALAPPDATA\${BUNDLEID}"
+    RmDir /r "$PROFILE\.flaxx"
+  ${EndIf}
+!macroend
