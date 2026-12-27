@@ -14,6 +14,7 @@
   import { formatTime, getExtension, thumbUrl } from './lib/format';
   import { libraryApi } from './lib/libraryApi';
   import { MEDIA_EXTENSIONS, playerApi } from './lib/playerApi';
+  import { settingsApi } from './lib/settingsApi';
   import {
     DEFAULT_SETTINGS,
     loadTheme,
@@ -184,6 +185,11 @@
   async function handleThemeChange(settings: ThemeSettings) {
     themeSettings = settings;
     await saveTheme(settings);
+  }
+
+  // Enlace sutil a GitHub del autor; se abre en el navegador del sistema.
+  function openAuthorGithub() {
+    settingsApi.openUrl('https://github.com/adexcool155').catch(() => {});
   }
 
   async function handleToggleFavorite(trackId: number, e?: Event) {
@@ -841,6 +847,14 @@
               <span>{scanStatus || `${tracks.length} elementos`}</span>
             {/if}
           </div>
+          <button
+            class="credit"
+            type="button"
+            title="Abrir GitHub de Adexcool155"
+            onclick={openAuthorGithub}
+          >
+            Code by Adexcool155
+          </button>
         </div>
       </aside>
     {/if}
@@ -1520,6 +1534,28 @@
 
   .scan-pill.active {
     color: var(--accent);
+  }
+
+  .credit {
+    display: block;
+    width: 100%;
+    margin-top: 6px;
+    padding: 0;
+    background: none;
+    border: none;
+    font-family: var(--font-mono);
+    font-size: 10px;
+    letter-spacing: 0.04em;
+    text-align: left;
+    color: var(--text-muted);
+    opacity: 0.6;
+    cursor: pointer;
+    transition: color 0.15s ease, opacity 0.15s ease;
+  }
+
+  .credit:hover {
+    color: var(--accent);
+    opacity: 1;
   }
 
   .pulse {

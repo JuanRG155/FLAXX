@@ -360,6 +360,31 @@ fn app_set_setting(state: State<AppState>, key: String, value: String) -> Result
     state.db.set_setting(&key, &value)
 }
 
+#[tauri::command]
+fn app_open_url(url: String) -> Result<(), String> {
+    // Solo se permiten enlaces web: evita abrir rutas locales o esquemas arbitrarios.
+    if !(url.starts_with("https://") || url.starts_with("http://")) {
+        return Err("Enlace no permitido".to_string());
+    }
+    use windows_sys::Win32::UI::Shell::ShellExecuteW;
+    let op: Vec<u16> = "open\0".encode_utf16().collect();
+    let file: Vec<u16> = url.encode_utf16().chain(std::iter::once(0)).collect();
+    let res = unsafe {
+        ShellExecuteW(
+            std::ptr::null_mut(),
+            op.as_ptr(),
+            file.as_ptr(),
+            std::ptr::null(),
+            std::ptr::null(),
+            1, // SW_SHOWNORMAL
+        )
+    };
+    if (res as isize) <= 32 {
+        return Err("No se pudo abrir el enlace".to_string());
+    }
+    Ok(())
+}
+
 fn is_safe_thumb_key(key: &str) -> bool {
     !key.is_empty()
         && !key.contains("..")
@@ -561,6 +586,7 @@ pub fn run() {
             download_clear_finished,
             app_get_setting,
             app_set_setting,
+            app_open_url,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

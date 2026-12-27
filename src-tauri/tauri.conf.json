@@ -50,7 +50,8 @@
     "windows": {
       "nsis": {
         "languages": ["Spanish", "English"],
-        "displayLanguageSelector": false
+        "displayLanguageSelector": false,
+        "installerHooks": "./windows/hooks.nsh"
       }
     },
     "icon": [
