@@ -211,6 +211,20 @@ fn library_toggle_favorite(state: State<AppState>, track_id: i64) -> Result<bool
 }
 
 #[tauri::command]
+fn library_set_favorites(
+    state: State<AppState>,
+    track_ids: Vec<i64>,
+    favorite: bool,
+) -> Result<(), String> {
+    state.db.set_favorites(&track_ids, favorite)
+}
+
+#[tauri::command]
+fn library_delete_tracks(state: State<AppState>, track_ids: Vec<i64>) -> Result<(), String> {
+    state.db.delete_tracks(&track_ids)
+}
+
+#[tauri::command]
 fn playlist_list(state: State<AppState>) -> Result<Vec<PlaylistRow>, String> {
     state.db.list_playlists()
 }
@@ -251,6 +265,15 @@ fn playlist_add_track(
     track_id: i64,
 ) -> Result<(), String> {
     state.db.add_track_to_playlist(playlist_id, track_id)
+}
+
+#[tauri::command]
+fn playlist_add_tracks(
+    state: State<AppState>,
+    playlist_id: i64,
+    track_ids: Vec<i64>,
+) -> Result<(), String> {
+    state.db.add_tracks_to_playlist(playlist_id, &track_ids)
 }
 
 #[tauri::command]
@@ -508,6 +531,8 @@ pub fn run() {
             library_is_scanning,
             library_query_tracks,
             library_toggle_favorite,
+            library_set_favorites,
+            library_delete_tracks,
             playlist_list,
             playlist_create,
             playlist_rename,
@@ -515,6 +540,7 @@ pub fn run() {
             playlist_reorder,
             playlist_get_tracks,
             playlist_add_track,
+            playlist_add_tracks,
             playlist_remove_track,
             playlist_reorder_tracks,
             download_check_tools,

@@ -65,7 +65,12 @@
   let scanning = $state(false);
   let scanStatus = $state('');
   let showFoldersModal = $state(false);
-  let pickerTrack = $state<TrackRow | null>(null);
+  let picker = $state<{ ids: number[]; label: string } | null>(null);
+
+  // Selección múltiple
+  let selectedIds = $state<Set<number>>(new Set());
+  let confirmDeleteTrackId = $state<number | null>(null);
+  let confirmBulkDelete = $state(false);
 
   // Playlist inline creation & renaming
   let creatingPlaylist = $state(false);
@@ -106,10 +111,16 @@
       ps.hasVideo &&
       !dragOver &&
       !showFoldersModal &&
-      !pickerTrack
+      !picker
   );
 
+  const allSelected = $derived(
+    tracks.length > 0 && tracks.every((t) => selectedIds.has(t.id))
+  );
+  const selectionCount = $derived(selectedIds.size);
+
   async function refreshLibrary() {
+    selectedIds = new Set();
     if (section === 'playlist' && selectedPlaylistId !== null) {
       tracks = await libraryApi.getPlaylistTracks(selectedPlaylistId, search);
     } else if (
@@ -168,6 +179,76 @@
     if (section === 'favorites' && !next) {
       tracks = tracks.filter((t) => t.id !== trackId);
     }
+  }
+
+  function toggleSelect(id: number, e: Event) {
+    e.stopPropagation();
+    const next = new Set(selectedIds);
+    if (next.has(id)) next.delete(id);
+    else next.add(id);
+    selectedIds = next;
+  }
+
+  function toggleSelectAll(e: Event) {
+    e.stopPropagation();
+    selectedIds = allSelected ? new Set() : new Set(tracks.map((t) => t.id));
+  }
+
+  function clearSelection() {
+    selectedIds = new Set();
+  }
+
+  function openBulkPicker() {
+    if (selectedIds.size === 0) return;
+    picker = { ids: [...selectedIds], label: `${selectedIds.size} elementos seleccionados` };
+  }
+
+  async function bulkSetFavorite(favorite: boolean) {
+    if (selectedIds.size === 0) return;
+    const ids = [...selectedIds];
+    await libraryApi.setFavorites(ids, favorite);
+    const idSet = new Set(ids);
+    tracks = tracks.map((t) => (idSet.has(t.id) ? { ...t, isFavorite: favorite } : t));
+    if (section === 'favorites' && !favorite) {
+      tracks = tracks.filter((t) => !idSet.has(t.id));
+    }
+    if (section === 'favorites' && favorite) {
+      refreshLibrary();
+    }
+    clearSelection();
+  }
+
+  async function bulkDelete() {
+    if (selectedIds.size === 0) return;
+    if (!confirmBulkDelete) {
+      confirmBulkDelete = true;
+      setTimeout(() => {
+        confirmBulkDelete = false;
+      }, 2500);
+      return;
+    }
+    confirmBulkDelete = false;
+    const ids = [...selectedIds];
+    const idSet = new Set(ids);
+    await libraryApi.deleteTracks(ids);
+    tracks = tracks.filter((t) => !idSet.has(t.id));
+    clearSelection();
+    refreshPlaylists();
+  }
+
+  async function deleteTrack(trackId: number, e: Event) {
+    e.stopPropagation();
+    if (confirmDeleteTrackId !== trackId) {
+      confirmDeleteTrackId = trackId;
+      setTimeout(() => {
+        if (confirmDeleteTrackId === trackId) confirmDeleteTrackId = null;
+      }, 2500);
+      return;
+    }
+    confirmDeleteTrackId = null;
+    await libraryApi.deleteTracks([trackId]);
+    tracks = tracks.filter((t) => t.id !== trackId);
+    refreshPlaylists();
   }
 
   async function submitNewPlaylist(e: SubmitEvent) {
@@ -362,7 +443,7 @@
     } else if (e.key === 'f' || e.key === 'F') {
       setFullscreen(!fullscreen);
     } else if (e.key === 'Escape') {
-      if (pickerTrack) pickerTrack = null;
+      if (picker) picker = null;
       else if (showFoldersModal) showFoldersModal = false;
       else if (headerRenaming) headerRenaming = false;
       else if (fullscreen) setFullscreen(false);
@@ -940,7 +1021,43 @@
               </div>
             </div>
           {:else}
+            {#if selectionCount > 0}
+              <div class="bulk-bar">
+                <span class="bulk-count">{selectionCount} seleccionado{selectionCount === 1 ? '' : 's'}</span>
+                <div class="bulk-actions">
+                  <button
+                    class="btn-ghost-sm"
+                    onclick={() =>
+                      libraryApi.playTracks(
+                        tracks.filter((t) => selectedIds.has(t.id)),
+                        0
+                      )}
+                  >
+                    Reproducir
+                  </button>
+                  <button class="btn-ghost-sm" onclick={openBulkPicker}>+ Playlist</button>
+                  <button class="btn-ghost-sm" onclick={() => bulkSetFavorite(true)}>♥ Favoritos</button>
+                  <button class="btn-ghost-sm" onclick={() => bulkSetFavorite(false)}>♡ Quitar fav.</button>
+                  <button
+                    class={['btn-ghost-sm', 'danger', confirmBulkDelete && 'danger-confirm']}
+                    onclick={bulkDelete}
+                  >
+                    {confirmBulkDelete ? 'Confirmar eliminación' : 'Eliminar'}
+                  </button>
+                  <button class="btn-ghost-sm" onclick={clearSelection}>Deseleccionar</button>
+                </div>
+              </div>
+            {/if}
             <div class="table-head lib-cols">
+              <span class="col-check">
+                <input
+                  type="checkbox"
+                  checked={allSelected}
+                  onchange={toggleSelectAll}
+                  onclick={(e) => e.stopPropagation()}
+                  aria-label="Seleccionar todo"
+                />
+              </span>
               <span>#</span>
               <span>TÍTULO</span>
               <span>ARTISTA</span>
@@ -951,12 +1068,25 @@
             <VirtualList items={tracks} rowHeight={52}>
               {#snippet row(track, i)}
                 <div
-                  class={['track-row lib-cols', ps.current?.path === track.path && 'active']}
+                  class={[
+                    'track-row lib-cols',
+                    ps.current?.path === track.path && 'active',
+                    selectedIds.has(track.id) && 'selected',
+                  ]}
                   role="button"
                   tabindex="0"
                   onclick={() => libraryApi.playTracks(tracks, i)}
                   onkeydown={(e) => e.key === 'Enter' && libraryApi.playTracks(tracks, i)}
                 >
+                  <span class="col-check">
+                    <input
+                      type="checkbox"
+                      checked={selectedIds.has(track.id)}
+                      onchange={(e) => toggleSelect(track.id, e)}
+                      onclick={(e) => e.stopPropagation()}
+                      aria-label="Seleccionar"
+                    />
+                  </span>
                   <span class="col-idx">
                     {#if ps.current?.path === track.path && ps.playing}
                       <span class="eq-bars" aria-hidden="true">
@@ -1028,10 +1158,30 @@
                         title="Agregar a playlist"
                         onclick={(e) => {
                           e.stopPropagation();
-                          pickerTrack = track;
+                          picker = { ids: [track.id], label: track.title };
                         }}
                       >
                         +
+                      </button>
+                      <button
+                        class={['row-act-btn', 'danger', confirmDeleteTrackId === track.id && 'danger-confirm']}
+                        title={
+                          confirmDeleteTrackId === track.id
+                            ? 'Clic otra vez para eliminar'
+                            : 'Eliminar de la biblioteca'
+                        }
+                        onclick={(e) => deleteTrack(track.id, e)}
+                      >
+                        {#if confirmDeleteTrackId === track.id}
+                          ?
+                        {:else}
+                          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+                            <polyline points="3 6 5 6 21 6" />
+                            <path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6" />
+                            <path d="M10 11v6M14 11v6" />
+                            <path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2" />
+                          </svg>
+                        {/if}
                       </button>
                     {/if}
                   </span>
@@ -1074,11 +1224,12 @@
     />
   {/if}
 
-  {#if pickerTrack}
+  {#if picker}
     <PlaylistModal
-      track={pickerTrack}
+      trackIds={picker.ids}
+      label={picker.label}
       {playlists}
-      onClose={() => (pickerTrack = null)}
+      onClose={() => (picker = null)}
       onPlaylistsChanged={() => {
         refreshPlaylists();
       }}
@@ -1535,7 +1686,65 @@
   }
 
   .lib-cols {
-    grid-template-columns: 34px minmax(180px, 2fr) minmax(100px, 1fr) minmax(100px, 1fr) 92px 66px;
+    grid-template-columns: 28px 34px minmax(180px, 2fr) minmax(100px, 1fr) minmax(100px, 1fr) 118px 66px;
+  }
+
+  .col-check {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .col-check input {
+    width: 14px;
+    height: 14px;
+    cursor: pointer;
+    accent-color: var(--accent);
+  }
+
+  .bulk-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 8px 10px;
+    margin-bottom: 6px;
+    background: var(--accent-dim);
+    border: 1px solid var(--accent);
+    flex-shrink: 0;
+  }
+
+  .bulk-count {
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--accent);
+  }
+
+  .bulk-actions {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+  }
+
+  .btn-ghost-sm.danger {
+    color: var(--danger);
+    border-color: rgba(248, 113, 113, 0.4);
+  }
+
+  .btn-ghost-sm.danger:hover {
+    border-color: var(--danger);
+    color: var(--danger);
+  }
+
+  .btn-ghost-sm.danger-confirm {
+    background: var(--danger);
+    color: #fff;
+    border-color: var(--danger);
+  }
+
+  .track-row.selected {
+    background: var(--accent-dim);
   }
 
   .queue-cols {
@@ -1711,6 +1920,12 @@
   .row-act-btn.danger:hover {
     color: var(--danger);
     border-color: var(--danger);
+  }
+
+  .row-act-btn.danger-confirm {
+    background: var(--danger);
+    border-color: var(--danger);
+    color: #fff;
   }
 
   .col-fmt,

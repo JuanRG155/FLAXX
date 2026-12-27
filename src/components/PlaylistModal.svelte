@@ -1,20 +1,21 @@
 <script lang="ts">
   import { libraryApi } from '../lib/libraryApi';
-  import type { PlaylistRow, TrackRow } from '../lib/types';
+  import type { PlaylistRow } from '../lib/types';
 
   interface Props {
-    track: TrackRow;
+    trackIds: number[];
+    label: string;
     playlists: PlaylistRow[];
     onClose: () => void;
     onPlaylistsChanged: () => void;
   }
 
-  let { track, playlists, onClose, onPlaylistsChanged }: Props = $props();
+  let { trackIds, label, playlists, onClose, onPlaylistsChanged }: Props = $props();
   let newName = $state('');
   let feedback = $state('');
 
   async function addToPlaylist(playlistId: number, name: string) {
-    await libraryApi.addTrackToPlaylist(playlistId, track.id);
+    await libraryApi.addTracksToPlaylist(playlistId, trackIds);
     onPlaylistsChanged();
     feedback = `Agregado a «${name}»`;
     setTimeout(() => onClose(), 450);
@@ -25,7 +26,7 @@
     const trimmed = newName.trim();
     if (!trimmed) return;
     const pl = await libraryApi.createPlaylist(trimmed);
-    await libraryApi.addTrackToPlaylist(pl.id, track.id);
+    await libraryApi.addTracksToPlaylist(pl.id, trackIds);
     onPlaylistsChanged();
     onClose();
   }
@@ -43,7 +44,7 @@
     <div class="modal-head">
       <div>
         <h2>Agregar a playlist</h2>
-        <div class="track-sub" title={track.title}>{track.title}</div>
+        <div class="track-sub" title={label}>{label}</div>
       </div>
       <button class="close-btn" onclick={onClose} aria-label="Cerrar">✕</button>
     </div>

@@ -16,6 +16,10 @@ export const libraryApi = {
     }),
   toggleFavorite: (trackId: number) =>
     invoke<boolean>('library_toggle_favorite', { trackId }),
+  setFavorites: (trackIds: number[], favorite: boolean) =>
+    invoke<void>('library_set_favorites', { trackIds, favorite }),
+  deleteTracks: (trackIds: number[]) =>
+    invoke<void>('library_delete_tracks', { trackIds }),
   listPlaylists: () => invoke<PlaylistRow[]>('playlist_list'),
   createPlaylist: (name: string) => invoke<PlaylistRow>('playlist_create', { name }),
   renamePlaylist: (id: number, name: string) =>
@@ -29,6 +33,8 @@ export const libraryApi = {
     }),
   addTrackToPlaylist: (playlistId: number, trackId: number) =>
     invoke<void>('playlist_add_track', { playlistId, trackId }),
+  addTracksToPlaylist: (playlistId: number, trackIds: number[]) =>
+    invoke<void>('playlist_add_tracks', { playlistId, trackIds }),
   removeTrackFromPlaylist: (playlistId: number, trackId: number) =>
     invoke<void>('playlist_remove_track', { playlistId, trackId }),
   reorderPlaylistTracks: (playlistId: number, trackIds: number[]) =>

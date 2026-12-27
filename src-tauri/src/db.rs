@@ -399,6 +399,44 @@ impl Database {
         Ok(fav.unwrap_or(0) != 0)
     }
 
+    /// Marca o desmarca varios elementos como favoritos a la vez.
+    pub fn set_favorites(&self, ids_to_set: &[i64], favorite: bool) -> Result<(), String> {
+        if ids_to_set.is_empty() {
+            return Ok(());
+        }
+        let mut conn = self.conn.lock().unwrap();
+        let tx = conn.transaction().map_err(|e| e.to_string())?;
+        let value = if favorite { 1 } else { 0 };
+        for id in ids_to_set {
+            tx.execute(
+                "UPDATE tracks SET is_favorite = ?1 WHERE id = ?2",
+                params![value, id],
+            )
+            .map_err(|e| e.to_string())?;
+        }
+        tx.commit().map_err(|e| e.to_string())
+    }
+
+    /// Elimina uno o varios elementos de la biblioteca. Sus entradas en
+    /// playlists se borran también.
+    pub fn delete_tracks(&self, ids_to_delete: &[i64]) -> Result<(), String> {
+        if ids_to_delete.is_empty() {
+            return Ok(());
+        }
+        let mut conn = self.conn.lock().unwrap();
+        let tx = conn.transaction().map_err(|e| e.to_string())?;
+        for id in ids_to_delete {
+            tx.execute(
+                "DELETE FROM playlist_tracks WHERE track_id = ?1",
+                params![id],
+            )
+            .map_err(|e| e.to_string())?;
+            tx.execute("DELETE FROM tracks WHERE id = ?1", params![id])
+                .map_err(|e| e.to_string())?;
+        }
+        tx.commit().map_err(|e| e.to_string())
+    }
+
     pub fn record_play_by_path(&self, path: &str) -> Result<Option<i64>, String> {
         let conn = self.conn.lock().unwrap();
         let ts = now_ts();
@@ -565,6 +603,31 @@ impl Database {
         )
         .map_err(|e| e.to_string())?;
         Ok(())
+    }
+
+    /// Agrega varios elementos al final de una playlist conservando el orden.
+    pub fn add_tracks_to_playlist(&self, playlist_id: i64, ids_to_add: &[i64]) -> Result<(), String> {
+        if ids_to_add.is_empty() {
+            return Ok(());
+        }
+        let mut conn = self.conn.lock().unwrap();
+        let tx = conn.transaction().map_err(|e| e.to_string())?;
+        let mut pos: i64 = tx
+            .query_row(
+                "SELECT COALESCE(MAX(position), -1) FROM playlist_tracks WHERE playlist_id = ?1",
+                params![playlist_id],
+                |r| r.get(0),
+            )
+            .map_err(|e| e.to_string())?;
+        for id in ids_to_add {
+            pos += 1;
+            tx.execute(
+                "INSERT OR IGNORE INTO playlist_tracks (playlist_id, track_id, position) VALUES (?1, ?2, ?3)",
+                params![playlist_id, id, pos],
+            )
+            .map_err(|e| e.to_string())?;
+        }
+        tx.commit().map_err(|e| e.to_string())
     }
 
     pub fn remove_track_from_playlist(&self, playlist_id: i64, track_id: i64) -> Result<(), String> {
