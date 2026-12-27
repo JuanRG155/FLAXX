@@ -3,6 +3,7 @@ import type { DownloadJob, DownloadSpec, MediaInfo, ToolStatus } from './types';
 
 export const downloadApi = {
   checkTools: () => invoke<ToolStatus>('download_check_tools'),
+  installDeps: (targets: string[]) => invoke<void>('deps_install', { targets }),
   probe: (url: string) => invoke<MediaInfo>('download_probe', { url }),
   start: (items: DownloadSpec[]) => invoke<void>('download_start', { items }),
   pause: (id: string) => invoke<void>('download_pause', { id }),

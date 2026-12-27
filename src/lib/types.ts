@@ -163,3 +163,13 @@ export interface ToolStatus {
   ffmpegPath: string | null;
   jsRuntime: string | null;
 }
+
+export type DepPhase = 'downloading' | 'extracting' | 'done' | 'error';
+
+export interface DepsProgress {
+  name: string;
+  phase: DepPhase;
+  downloaded: number;
+  total: number;
+  error: string | null;
+}

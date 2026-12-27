@@ -6,6 +6,7 @@
   import { formatTime } from '../lib/format';
   import type {
     AudioQuality,
+    DepsProgress,
     DownloadJob,
     DownloadMode,
     DownloadSpec,
@@ -33,6 +34,8 @@
   let dirReady = $state(false);
 
   let tools = $state<ToolStatus | null>(null);
+  let depProgress = $state<Record<string, DepsProgress>>({});
+  let installingDeps = $state(false);
   let jobs = $state<DownloadJob[]>([]);
   let toasts = $state<{ id: number; type: 'success' | 'error'; text: string }[]>([]);
   let toastSeq = 0;
@@ -45,6 +48,25 @@
   const finishedCount = $derived(
     jobs.filter((j) => ['completed', 'error', 'cancelled'].includes(j.status)).length
   );
+
+  const missingDeps = $derived.by(() => {
+    const list: { key: string; label: string }[] = [];
+    if (tools && !tools.ytDlpPath) list.push({ key: 'yt-dlp', label: 'yt-dlp' });
+    if (tools && !tools.ffmpegPath) list.push({ key: 'ffmpeg', label: 'ffmpeg' });
+    if (tools && !tools.jsRuntime)
+      list.push({ key: 'js-runtime', label: 'runtime de JavaScript (Deno)' });
+    return list;
+  });
+
+  // Combina cada dependencia faltante con su progreso para la vista de descarga.
+  const depItems = $derived(missingDeps.map((d) => ({ ...d, p: depProgress[d.key] })));
+
+  function depLabel(key: string): string {
+    if (key === 'yt-dlp') return 'yt-dlp';
+    if (key === 'ffmpeg') return 'ffmpeg';
+    if (key === 'js-runtime') return 'runtime de JavaScript';
+    return key;
+  }
 
   const availableHeights = $derived.by(() => {
     if (!info) return [] as number[];
@@ -62,6 +84,22 @@
     setTimeout(() => {
       toasts = toasts.filter((t) => t.id !== id);
     }, 4500);
+  }
+
+  async function refreshTools() {
+    tools = await downloadApi.checkTools();
+  }
+
+  async function installDeps() {
+    if (missingDeps.length === 0) return;
+    installingDeps = true;
+    depProgress = {};
+    try {
+      await downloadApi.installDeps(missingDeps.map((d) => d.key));
+    } catch (err) {
+      installingDeps = false;
+      toast('error', `No se pudo iniciar la descarga: ${err}`);
+    }
   }
 
   function formatBytes(bytes: number): string {
@@ -277,6 +315,21 @@
       toast('error', `Error al descargar: ${e.payload.title}`);
     }).then((u) => unlisteners.push(u));
 
+    listen<DepsProgress>('deps:progress', async (e) => {
+      const p = e.payload;
+      depProgress = { ...depProgress, [p.name]: p };
+      if (p.phase === 'done') {
+        await refreshTools();
+        if (tools && tools.ytDlpPath && tools.ffmpegPath && tools.jsRuntime) {
+          installingDeps = false;
+          toast('success', 'Dependencias instaladas correctamente.');
+        }
+      } else if (p.phase === 'error') {
+        installingDeps = false;
+        toast('error', `No se pudo instalar ${depLabel(p.name)}: ${p.error ?? ''}`);
+      }
+    }).then((u) => unlisteners.push(u));
+
     return () => {
       mounted = false;
       unlisteners.forEach((u) => u());
@@ -307,19 +360,55 @@
     {/if}
   </div>
 
-  {#if tools && (!tools.ytDlpPath || !tools.ffmpegPath)}
-    <div class="warn-banner">
-      {#if !tools.ytDlpPath}
-        <span>No se encontró <b>yt-dlp</b>. Instálalo o colócalo junto a FLAXX para descargar contenido.</span>
-      {:else if !tools.ffmpegPath}
-        <span>No se encontró <b>ffmpeg</b>. Es necesario para convertir audio a MP3 y unir video+audio.</span>
-      {/if}
-    </div>
-  {/if}
+  {#if tools && missingDeps.length > 0}
+    <div class="dep-panel">
+      <div class="dep-head">
+        <div class="dep-text">
+          <span class="dep-title">Faltan dependencias para descargar</span>
+          <span class="dep-desc">
+            No se encontró {missingDeps.map((d) => d.label).join(', ')}. FLAXX puede descargarla(s)
+            automáticamente desde su fuente oficial.
+          </span>
+        </div>
+        {#if !installingDeps}
+          <button class="btn-primary" onclick={installDeps}>Descargar dependencias</button>
+        {/if}
+      </div>
 
-  {#if tools && !tools.jsRuntime}
-    <div class="warn-banner">
-      <span>No se encontró un runtime de <b>JavaScript</b> (Node, Deno o Bun). YouTube puede devolver <b>error 403</b> al descargar sin él.</span>
+      {#if installingDeps}
+        <div class="dep-list">
+          {#each depItems as dep (dep.key)}
+            <div class="dep-item">
+              <span class="dep-name">{dep.label}</span>
+              <div class="dep-track">
+                <div
+                  class={['dep-fill', dep.p?.phase]}
+                  style="width: {dep.p?.phase === 'done'
+                    ? 100
+                    : dep.p?.total
+                      ? Math.min(100, (dep.p.downloaded / dep.p.total) * 100)
+                      : 0}%"
+                ></div>
+              </div>
+              <span class="dep-status">
+                {#if !dep.p}
+                  En espera
+                {:else if dep.p.phase === 'downloading'}
+                  {dep.p.total > 0
+                    ? `${Math.round((dep.p.downloaded / dep.p.total) * 100)}%`
+                    : 'Descargando...'}
+                {:else if dep.p.phase === 'extracting'}
+                  Extrayendo...
+                {:else if dep.p.phase === 'done'}
+                  Listo
+                {:else}
+                  Error
+                {/if}
+              </span>
+            </div>
+          {/each}
+        </div>
+      {/if}
     </div>
   {/if}
 
@@ -593,13 +682,89 @@
     gap: 8px;
   }
 
-  .warn-banner {
+  .dep-panel {
     margin-top: 12px;
-    padding: 8px 12px;
-    background: rgba(248, 113, 113, 0.1);
+    padding: 10px 12px;
+    background: rgba(248, 113, 113, 0.08);
     border: 1px solid var(--danger);
-    color: var(--danger);
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    flex-shrink: 0;
+  }
+
+  .dep-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+  }
+
+  .dep-text {
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+
+  .dep-title {
     font-size: 12px;
+    font-weight: 700;
+    color: var(--danger);
+  }
+
+  .dep-desc {
+    font-size: 12px;
+    color: var(--text-secondary);
+  }
+
+  .dep-list {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+
+  .dep-item {
+    display: grid;
+    grid-template-columns: 180px 1fr 92px;
+    align-items: center;
+    gap: 10px;
+  }
+
+  .dep-name {
+    font-size: 12px;
+    color: var(--text-primary);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .dep-track {
+    height: 6px;
+    background: var(--bg-base);
+    border: 1px solid var(--border);
+    overflow: hidden;
+  }
+
+  .dep-fill {
+    height: 100%;
+    background: var(--accent);
+    transition: width 180ms linear;
+  }
+
+  .dep-fill.done {
+    background: #4ade80;
+  }
+
+  .dep-fill.error {
+    background: var(--danger);
+  }
+
+  .dep-status {
+    font-family: var(--font-mono);
+    font-size: 11px;
+    color: var(--text-secondary);
+    text-align: right;
   }
 
   .dl-scroll {

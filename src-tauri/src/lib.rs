@@ -1,4 +1,5 @@
 mod db;
+mod deps;
 mod downloader;
 mod media_keys;
 mod mpv_sys;
@@ -300,6 +301,11 @@ fn download_check_tools(state: State<AppState>) -> ToolStatus {
 }
 
 #[tauri::command]
+fn deps_install(app: tauri::AppHandle, targets: Vec<String>) {
+    deps::install(app, targets);
+}
+
+#[tauri::command]
 fn download_probe(state: State<AppState>, url: String) -> Result<MediaInfo, String> {
     state.downloader.probe(&url)
 }
@@ -544,6 +550,7 @@ pub fn run() {
             playlist_remove_track,
             playlist_reorder_tracks,
             download_check_tools,
+            deps_install,
             download_probe,
             download_start,
             download_pause,
