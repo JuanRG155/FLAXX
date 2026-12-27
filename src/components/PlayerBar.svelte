@@ -312,7 +312,7 @@
     position: relative;
     width: 100%;
     height: 4px;
-    background: #1c1c24;
+    background: var(--bg-active);
     transition: height var(--ease-fast);
   }
 
@@ -322,7 +322,7 @@
 
   .progress-fill {
     height: 100%;
-    background: var(--accent);
+    background: var(--accent-grad);
     pointer-events: none;
   }
 
@@ -332,7 +332,7 @@
     width: 10px;
     height: 10px;
     margin-left: -5px;
-    background: var(--text-primary);
+    background: var(--accent-grad);
     opacity: 0;
     pointer-events: none;
     transition: opacity var(--ease-fast);
@@ -468,15 +468,15 @@
   .play-btn {
     width: 38px;
     height: 38px;
-    background: var(--text-primary);
-    color: var(--bg-base);
+    background: var(--accent-grad);
+    color: var(--on-accent);
     display: grid;
     place-items: center;
-    transition: background-color var(--ease-fast), transform var(--ease-fast);
+    transition: filter var(--ease-fast), transform var(--ease-fast);
   }
 
   .play-btn:hover {
-    background: var(--accent);
+    filter: brightness(1.12);
   }
 
   .play-btn:active {
@@ -511,7 +511,7 @@
     appearance: none;
     width: 88px;
     height: 4px;
-    background: #22222c;
+    background: var(--bg-active);
     cursor: pointer;
   }
 
@@ -520,12 +520,12 @@
     appearance: none;
     width: 10px;
     height: 12px;
-    background: var(--text-primary);
+    background: var(--accent-grad);
     border: none;
   }
 
   .vol-slider::-webkit-slider-thumb:hover {
-    background: var(--accent);
+    background: var(--accent-grad);
   }
 
   .vol-num {

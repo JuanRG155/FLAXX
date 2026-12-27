@@ -7,12 +7,19 @@
   import FolderModal from './components/FolderModal.svelte';
   import PlayerBar from './components/PlayerBar.svelte';
   import PlaylistModal from './components/PlaylistModal.svelte';
+  import SettingsView from './components/SettingsView.svelte';
   import TitleBar from './components/TitleBar.svelte';
   import VideoStage from './components/VideoStage.svelte';
   import VirtualList from './components/VirtualList.svelte';
   import { formatTime, getExtension, thumbUrl } from './lib/format';
   import { libraryApi } from './lib/libraryApi';
   import { MEDIA_EXTENSIONS, playerApi } from './lib/playerApi';
+  import {
+    DEFAULT_SETTINGS,
+    loadTheme,
+    saveTheme,
+    type ThemeSettings,
+  } from './lib/theme';
   import type {
     FolderRow,
     PlaybackState,
@@ -33,6 +40,7 @@
     | 'playlist'
     | 'queue'
     | 'downloads'
+    | 'settings'
     | 'video_stage';
 
   const appWindow = getCurrentWindow();
@@ -56,6 +64,8 @@
   });
 
   let section = $state<Section>('all');
+  // Todos los ajustes de apariencia viven en un único objeto persistido.
+  let themeSettings = $state<ThemeSettings>({ ...DEFAULT_SETTINGS });
   let search = $state('');
   let tracks = $state<TrackRow[]>([]);
   let folders = $state<FolderRow[]>([]);
@@ -166,9 +176,14 @@
     if (next === 'playlist' && playlistId !== undefined) {
       selectedPlaylistId = playlistId;
     }
-    if (next !== 'queue' && next !== 'video_stage' && next !== 'downloads') {
+    if (next !== 'queue' && next !== 'video_stage' && next !== 'downloads' && next !== 'settings') {
       refreshLibrary();
     }
+  }
+
+  async function handleThemeChange(settings: ThemeSettings) {
+    themeSettings = settings;
+    await saveTheme(settings);
   }
 
   async function handleToggleFavorite(trackId: number, e?: Event) {
@@ -452,6 +467,10 @@
 
   onMount(() => {
     let mounted = true;
+    loadTheme().then((settings) => {
+      if (!mounted) return;
+      themeSettings = settings;
+    });
     playerApi.getState().then((s) => {
       if (!mounted) return;
       ps = s;
@@ -794,6 +813,23 @@
               <span>Abrir archivos</span>
             </button>
           </div>
+
+          <div class="nav-group">
+            <div class="nav-label">AJUSTES</div>
+            <button
+              class={['nav-item', section === 'settings' && 'active']}
+              onclick={() => switchSection('settings')}
+            >
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+                <path d="M12 2a10 10 0 0 0 0 20c1.1 0 2-.9 2-2 0-.5-.2-1-.5-1.3-.3-.4-.5-.8-.5-1.2 0-1.1.9-2 2-2h2.5A5.5 5.5 0 0 0 23 10c0-4.4-4.9-8-11-8z" />
+                <circle cx="6.5" cy="11.5" r="1.2" fill="currentColor" stroke="none" />
+                <circle cx="9.5" cy="7.5" r="1.2" fill="currentColor" stroke="none" />
+                <circle cx="14.5" cy="7.5" r="1.2" fill="currentColor" stroke="none" />
+                <circle cx="17.5" cy="11.5" r="1.2" fill="currentColor" stroke="none" />
+              </svg>
+              <span>Apariencia</span>
+            </button>
+          </div>
         </div>
 
         <div class="sidebar-footer">
@@ -818,6 +854,8 @@
         <VideoStage active={videoHostVisible} />
       {:else if section === 'downloads'}
         <DownloadView />
+      {:else if section === 'settings'}
+        <SettingsView settings={themeSettings} onChange={handleThemeChange} />
       {:else if section === 'queue'}
         <div class="content-view">
           <div class="view-header">
@@ -1345,8 +1383,8 @@
   .inline-ok {
     height: 26px;
     padding: 0 8px;
-    background: var(--accent);
-    color: var(--bg-base);
+    background: var(--accent-grad);
+    color: var(--on-accent);
     font-size: 11px;
     font-weight: 700;
   }
@@ -1487,7 +1525,7 @@
   .pulse {
     width: 6px;
     height: 6px;
-    background: var(--accent);
+    background: var(--accent-grad);
     animation: blink 1s infinite ease-in-out;
   }
 
@@ -1633,15 +1671,15 @@
   .btn-primary {
     height: 32px;
     padding: 0 14px;
-    background: var(--text-primary);
-    color: var(--bg-base);
+    background: var(--accent-grad);
+    color: var(--on-accent);
     font-size: 12px;
     font-weight: 600;
-    transition: background-color var(--ease-fast);
+    transition: filter var(--ease-fast);
   }
 
   .btn-primary:hover {
-    background: var(--accent);
+    filter: brightness(1.12);
   }
 
   .btn-secondary {
@@ -1803,7 +1841,7 @@
   .track-row {
     height: 52px;
     cursor: pointer;
-    border-bottom: 1px solid rgba(34, 34, 42, 0.55);
+    border-bottom: 1px solid var(--border);
     transition: background-color var(--ease-fast);
   }
 
@@ -1833,7 +1871,7 @@
   .eq-bars span {
     width: 2px;
     height: 12px;
-    background: var(--accent);
+    background: var(--accent-grad);
     transform-origin: bottom;
     animation: eqBar 750ms ease-in-out infinite;
   }
@@ -1977,7 +2015,7 @@
   .drop-overlay {
     position: absolute;
     inset: 0;
-    background: rgba(10, 10, 12, 0.85);
+    background: var(--overlay);
     border: 2px dashed var(--accent);
     display: grid;
     place-items: center;

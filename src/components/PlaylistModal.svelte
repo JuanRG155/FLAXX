@@ -81,7 +81,7 @@
   .backdrop {
     position: fixed;
     inset: 0;
-    background: rgba(6, 6, 8, 0.8);
+    background: var(--overlay);
     display: grid;
     place-items: center;
     z-index: 80;
@@ -158,15 +158,16 @@
   .btn-primary {
     height: 32px;
     padding: 0 12px;
-    background: var(--text-primary);
-    color: var(--bg-base);
+    background: var(--accent-grad);
+    color: var(--on-accent);
     font-size: 12px;
     font-weight: 600;
     flex-shrink: 0;
+    transition: filter var(--ease-fast);
   }
 
   .btn-primary:hover {
-    background: var(--accent);
+    filter: brightness(1.12);
   }
 
   .feedback {

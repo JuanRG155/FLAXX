@@ -1,4 +1,17 @@
 :root {
+  /* Tipografía y animación (comunes a todos los temas) */
+  --font-sans: 'Segoe UI Variable', 'Segoe UI', system-ui, -apple-system, sans-serif;
+  --font-mono: 'Cascadia Mono', 'Consolas', monospace;
+  --ease-fast: 140ms cubic-bezier(0.22, 1, 0.36, 1);
+
+  /* Acento por defecto. El tema elegido sobreescribe estos valores en runtime. */
+  --accent: #38bdf8;
+  --accent-2: #0284c7;
+  --accent-dim: rgba(56, 189, 248, 0.14);
+  --accent-grad: linear-gradient(135deg, var(--accent), var(--accent-2));
+  --on-accent: #0a0a0c;
+
+  /* Tema por defecto: oscuro (el original de FLAXX) */
   --bg-base: #0a0a0c;
   --bg-elevated: #101014;
   --bg-surface: #15151a;
@@ -9,12 +22,31 @@
   --text-primary: #eceef2;
   --text-secondary: #989da8;
   --text-muted: #5d626e;
-  --accent: #38bdf8;
-  --accent-dim: rgba(56, 189, 248, 0.14);
   --danger: #f87171;
-  --font-sans: 'Segoe UI Variable', 'Segoe UI', system-ui, -apple-system, sans-serif;
-  --font-mono: 'Cascadia Mono', 'Consolas', monospace;
-  --ease-fast: 140ms cubic-bezier(0.22, 1, 0.36, 1);
+  --scrollbar: #272731;
+  --scrollbar-hover: #3a3a48;
+  --overlay: rgba(10, 10, 12, 0.85);
+}
+
+/* Tema "Custom": la paleta se genera dinámicamente en runtime según la claridad.
+   El tema "Original" usa los valores base de :root (sin overrides). */
+
+/* Tema "Dark": fondo 100% negro, solo varía el acento */
+:root[data-theme='dark'] {
+  --bg-base: #000000;
+  --bg-elevated: #000000;
+  --bg-surface: #000000;
+  --bg-hover: #0f0f0f;
+  --bg-active: #1a1a1a;
+  --border: #1c1c1c;
+  --border-strong: #2c2c2c;
+  --text-primary: #f4f5f7;
+  --text-secondary: #9aa0ab;
+  --text-muted: #5d626e;
+  --danger: #f87171;
+  --scrollbar: #1f1f1f;
+  --scrollbar-hover: #333333;
+  --overlay: rgba(0, 0, 0, 0.85);
 }
 
 *,
@@ -65,11 +97,11 @@ button {
 }
 
 ::-webkit-scrollbar-thumb {
-  background: #272731;
+  background: var(--scrollbar);
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: #3a3a48;
+  background: var(--scrollbar-hover);
 }
 
 @keyframes viewEnter {

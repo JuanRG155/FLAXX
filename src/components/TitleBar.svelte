@@ -84,7 +84,7 @@
   .brand-bar {
     width: 3px;
     height: 14px;
-    background: var(--accent);
+    background: var(--accent-grad);
   }
 
   .brand-name {

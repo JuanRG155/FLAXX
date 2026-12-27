@@ -748,7 +748,7 @@
 
   .dep-fill {
     height: 100%;
-    background: var(--accent);
+    background: var(--accent-grad);
     transition: width 180ms linear;
   }
 
@@ -1181,7 +1181,7 @@
 
   .progress-fill {
     height: 100%;
-    background: var(--accent);
+    background: var(--accent-grad);
     transition: width 180ms linear;
   }
 
@@ -1228,15 +1228,15 @@
   .btn-primary {
     height: 32px;
     padding: 0 14px;
-    background: var(--text-primary);
-    color: var(--bg-base);
+    background: var(--accent-grad);
+    color: var(--on-accent);
     font-size: 12px;
     font-weight: 600;
-    transition: background-color var(--ease-fast);
+    transition: filter var(--ease-fast);
   }
 
   .btn-primary:hover:not(:disabled) {
-    background: var(--accent);
+    filter: brightness(1.12);
   }
 
   .btn-secondary {
