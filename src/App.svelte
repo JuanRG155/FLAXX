@@ -957,6 +957,20 @@
                 {/if}
               </div>
 
+              <button
+                class={['btn-secondary', 'reload-btn', scanning && 'spinning']}
+                title="Volver a escanear las carpetas y actualizar la biblioteca"
+                disabled={scanning}
+                onclick={() => libraryApi.scan()}
+              >
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                  <polyline points="23 4 23 10 17 10" />
+                  <polyline points="1 20 1 14 7 14" />
+                  <path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15" />
+                </svg>
+                Recargar
+              </button>
+
               {#if tracks.length > 0}
                 <button class="btn-secondary" onclick={() => libraryApi.shuffleTracks(tracks)}>
                   Aleatorio
@@ -1643,6 +1657,27 @@
   .btn-secondary:hover {
     border-color: var(--accent);
     background: var(--bg-hover);
+  }
+
+  .reload-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .reload-btn:disabled {
+    opacity: 0.6;
+    cursor: default;
+  }
+
+  .reload-btn.spinning svg {
+    animation: spin 900ms linear infinite;
+  }
+
+  @keyframes spin {
+    to {
+      transform: rotate(360deg);
+    }
   }
 
   .empty-state {
