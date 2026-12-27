@@ -1,4 +1,5 @@
 mod db;
+mod downloader;
 mod media_keys;
 mod mpv_sys;
 mod player;
@@ -7,6 +8,7 @@ mod smtc;
 mod video_host;
 
 use db::{Database, FolderRow, PlaylistRow, TrackRow};
+use downloader::{DownloadManager, Job, JobSpec, MediaInfo, ToolStatus};
 use media_keys::GlobalMediaKeyHook;
 use player::{LoopMode, PlaybackState, PlayerController, QueueItem};
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
@@ -21,6 +23,7 @@ struct AppState {
     player: Arc<PlayerController>,
     db: Arc<Database>,
     scanner: Arc<Scanner>,
+    downloader: Arc<DownloadManager>,
     thumbs_dir: PathBuf,
     _media_hook: Option<GlobalMediaKeyHook>,
 }
@@ -268,6 +271,66 @@ fn playlist_reorder_tracks(
     state.db.reorder_playlist_tracks(playlist_id, &track_ids)
 }
 
+#[tauri::command]
+fn download_check_tools(state: State<AppState>) -> ToolStatus {
+    state.downloader.check_tools()
+}
+
+#[tauri::command]
+fn download_probe(state: State<AppState>, url: String) -> Result<MediaInfo, String> {
+    state.downloader.probe(&url)
+}
+
+#[tauri::command]
+fn download_start(
+    app: tauri::AppHandle,
+    state: State<AppState>,
+    items: Vec<JobSpec>,
+) -> Result<(), String> {
+    state.downloader.start(app, items);
+    Ok(())
+}
+
+#[tauri::command]
+fn download_pause(app: tauri::AppHandle, state: State<AppState>, id: String) {
+    state.downloader.pause(&app, &id);
+}
+
+#[tauri::command]
+fn download_resume(app: tauri::AppHandle, state: State<AppState>, id: String) {
+    state.downloader.resume(&app, &id);
+}
+
+#[tauri::command]
+fn download_cancel(app: tauri::AppHandle, state: State<AppState>, id: String) -> Result<(), String> {
+    state.downloader.cancel(&app, &id)
+}
+
+#[tauri::command]
+fn download_list(state: State<AppState>) -> Vec<Job> {
+    state.downloader.snapshot()
+}
+
+#[tauri::command]
+fn download_remove(state: State<AppState>, id: String) {
+    state.downloader.remove(&id);
+}
+
+#[tauri::command]
+fn download_clear_finished(state: State<AppState>) {
+    state.downloader.clear_finished();
+}
+
+#[tauri::command]
+fn app_get_setting(state: State<AppState>, key: String) -> Result<Option<String>, String> {
+    state.db.get_setting(&key)
+}
+
+#[tauri::command]
+fn app_set_setting(state: State<AppState>, key: String, value: String) -> Result<(), String> {
+    state.db.set_setting(&key, &value)
+}
+
 fn is_safe_thumb_key(key: &str) -> bool {
     !key.is_empty()
         && !key.contains("..")
@@ -411,6 +474,7 @@ pub fn run() {
                 player,
                 db,
                 scanner,
+                downloader: Arc::new(DownloadManager::new(3)),
                 thumbs_dir,
                 _media_hook: media_hook,
             });
@@ -453,6 +517,17 @@ pub fn run() {
             playlist_add_track,
             playlist_remove_track,
             playlist_reorder_tracks,
+            download_check_tools,
+            download_probe,
+            download_start,
+            download_pause,
+            download_resume,
+            download_cancel,
+            download_list,
+            download_remove,
+            download_clear_finished,
+            app_get_setting,
+            app_set_setting,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

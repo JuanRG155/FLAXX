@@ -3,6 +3,7 @@
   import { getCurrentWindow } from '@tauri-apps/api/window';
   import { open } from '@tauri-apps/plugin-dialog';
   import { onMount } from 'svelte';
+  import DownloadView from './components/DownloadView.svelte';
   import FolderModal from './components/FolderModal.svelte';
   import PlayerBar from './components/PlayerBar.svelte';
   import PlaylistModal from './components/PlaylistModal.svelte';
@@ -31,6 +32,7 @@
     | 'most_played'
     | 'playlist'
     | 'queue'
+    | 'downloads'
     | 'video_stage';
 
   const appWindow = getCurrentWindow();
@@ -153,7 +155,7 @@
     if (next === 'playlist' && playlistId !== undefined) {
       selectedPlaylistId = playlistId;
     }
-    if (next !== 'queue' && next !== 'video_stage') {
+    if (next !== 'queue' && next !== 'video_stage' && next !== 'downloads') {
       refreshLibrary();
     }
   }
@@ -546,6 +548,21 @@
           </div>
 
           <div class="nav-group">
+            <div class="nav-label">DESCARGAS</div>
+            <button
+              class={['nav-item', section === 'downloads' && 'active']}
+              onclick={() => switchSection('downloads')}
+            >
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+                <path d="M12 3v12" />
+                <path d="M7 10l5 5 5-5" />
+                <path d="M5 21h14" />
+              </svg>
+              <span>Descargar de YouTube</span>
+            </button>
+          </div>
+
+          <div class="nav-group">
             <div class="nav-label">REPRODUCCIÓN</div>
             <button
               class={['nav-item', section === 'queue' && 'active']}
@@ -718,6 +735,8 @@
 
       {#if section === 'video_stage' && ps.hasVideo}
         <VideoStage active={videoHostVisible} />
+      {:else if section === 'downloads'}
+        <DownloadView />
       {:else if section === 'queue'}
         <div class="content-view">
           <div class="view-header">
