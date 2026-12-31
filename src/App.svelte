@@ -8,11 +8,13 @@
   import FolderModal from './components/FolderModal.svelte';
   import PlayerBar from './components/PlayerBar.svelte';
   import PlaylistModal from './components/PlaylistModal.svelte';
+  import SetupModal from './components/SetupModal.svelte';
   import SettingsView from './components/SettingsView.svelte';
   import TitleBar from './components/TitleBar.svelte';
   import VideoStage from './components/VideoStage.svelte';
   import VirtualList from './components/VirtualList.svelte';
   import { formatTime, getExtension, thumbUrl } from './lib/format';
+  import { downloadApi } from './lib/downloadApi';
   import { libraryApi } from './lib/libraryApi';
   import { MEDIA_EXTENSIONS, playerApi } from './lib/playerApi';
   import { settingsApi } from './lib/settingsApi';
@@ -46,6 +48,7 @@
     | 'video_stage';
 
   const appWindow = getCurrentWindow();
+  const SETTING_SETUP_DONE = 'setup.deps.done';
 
   let ps = $state<PlaybackState>({
     current: null,
@@ -78,6 +81,9 @@
   let scanStatus = $state('');
   let showFoldersModal = $state(false);
   let picker = $state<{ ids: number[]; label: string } | null>(null);
+  // Lista de dependencias faltantes detectadas al arrancar (si hay, se muestra
+  // la ventana de configuración inicial).
+  let setupDeps = $state<{ key: string; label: string }[] | null>(null);
 
   // Selección múltiple
   let selectedIds = $state<Set<number>>(new Set());
@@ -191,6 +197,15 @@
   // Enlace sutil a GitHub del autor; se abre en el navegador del sistema.
   function openAuthorGithub() {
     settingsApi.openUrl('https://github.com/adexcool155').catch(() => {});
+  }
+
+  function markSetupDone() {
+    settingsApi.set(SETTING_SETUP_DONE, 'true').catch(() => {});
+  }
+
+  function handleSetupClose(completed: boolean) {
+    if (completed) markSetupDone();
+    setupDeps = null;
   }
 
   async function handleToggleFavorite(trackId: number, e?: Event) {
@@ -484,6 +499,25 @@
     refreshLibrary();
     libraryApi.isScanning().then((v) => {
       if (mounted) scanning = v;
+    });
+
+    // Verificación de dependencias en el arranque. Si ya están presentes se
+    // registran y la app continúa con normalidad; si faltan, se abre la
+    // ventana de configuración inicial. Solo se comprueba en el primer arranque.
+    settingsApi.get(SETTING_SETUP_DONE).then(async (done) => {
+      if (!mounted || done === 'true') return;
+      const t = await downloadApi.checkTools();
+      if (!mounted) return;
+      const missing: { key: string; label: string }[] = [];
+      if (!t.ytDlpPath) missing.push({ key: 'yt-dlp', label: 'yt-dlp' });
+      if (!t.ffmpegPath) missing.push({ key: 'ffmpeg', label: 'ffmpeg' });
+      if (!t.jsRuntime)
+        missing.push({ key: 'js-runtime', label: 'Runtime de JavaScript (Deno)' });
+      if (missing.length > 0) {
+        setupDeps = missing;
+      } else {
+        markSetupDone();
+      }
     });
 
     const unlisteners: Array<() => void> = [];
@@ -1301,6 +1335,10 @@
       onConfirm={confirmDelete}
       onClose={() => (deleteRequest = null)}
     />
+  {/if}
+
+  {#if setupDeps}
+    <SetupModal deps={setupDeps} onClose={handleSetupClose} />
   {/if}
 </div>
 

@@ -19,6 +19,11 @@
 ; de WebView2 y la carpeta alternativa de dependencias. Se omite durante una
 ; actualizacion ($UpdateMode = 1) para no borrar la biblioteca ni las
 ; dependencias al cambiar de version.
+;
+; PROTECCION DE DATOS DEL USUARIO: solo se eliminan carpetas PROPIAS de la
+; aplicacion (bajo %APPDATA%, %LOCALAPPDATA% y %USERPROFILE%\.flaxx). Nunca se
+; toca la musica, los videos ni ningun archivo personal del usuario, cuya
+; ubicacion no depende de esta aplicacion.
 !macro NSIS_HOOK_POSTUNINSTALL
   ${If} $UpdateMode <> 1
     SetShellVarContext current
